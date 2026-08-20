@@ -15,6 +15,7 @@ APP_PATH="$ROOT/dist/ProfileDeck.app"
 DESKTOP_DIR="${HOME}/Desktop"
 DEST_APP="$DESKTOP_DIR/ProfileDeck.app"
 OPEN_AFTER_INSTALL=true
+INSTALL_TEMP=""
 
 if [[ "${1:-}" == "--no-open" ]]; then
   OPEN_AFTER_INSTALL=false
@@ -39,6 +40,34 @@ command -v ditto >/dev/null 2>&1 || {
   exit 1
 }
 
+# 清理中断安装遗留的临时应用目录，不触碰既有桌面应用。
+cleanup_install_temp() {
+  if [[ -n "$INSTALL_TEMP" && -d "$INSTALL_TEMP" ]]; then
+    rm -rf "$INSTALL_TEMP"
+  fi
+}
+
+# 先温和退出所有 ProfileDeck 实例，超时后再终止，避免旧进程继续持有已替换的应用包。
+stop_running_profiledeck() {
+  if ! pgrep -x ProfileDeck >/dev/null 2>&1; then
+    return
+  fi
+
+  echo "==> 退出正在运行的 ProfileDeck"
+  pkill -TERM -x ProfileDeck >/dev/null 2>&1 || true
+  for _ in {1..50}; do
+    if ! pgrep -x ProfileDeck >/dev/null 2>&1; then
+      return
+    fi
+    sleep 0.1
+  done
+
+  echo "警告：ProfileDeck 未及时退出，将强制终止旧进程。" >&2
+  pkill -KILL -x ProfileDeck >/dev/null 2>&1 || true
+}
+
+trap cleanup_install_temp EXIT
+
 echo "==> 构建 ProfileDeck.app"
 "$BUILD_SCRIPT"
 
@@ -49,14 +78,22 @@ fi
 
 mkdir -p "$DESKTOP_DIR"
 echo "==> 安装到 $DEST_APP"
+INSTALL_TEMP="$(mktemp -d "$DESKTOP_DIR/.ProfileDeck-install.XXXXXX")"
+STAGED_APP="$INSTALL_TEMP/ProfileDeck.app"
+ditto --rsrc --extattr "$APP_PATH" "$STAGED_APP"
+codesign --verify --deep --strict "$STAGED_APP"
+
+stop_running_profiledeck
+
 # 目标路径由固定桌面目录和产品名组成，只替换 ProfileDeck，不触碰旧版 SessionDeck。
 if [[ -d "$DEST_APP" ]]; then
   rm -rf "$DEST_APP"
 fi
-ditto --rsrc --extattr "$APP_PATH" "$DEST_APP"
+mv "$STAGED_APP" "$DEST_APP"
 
 if [[ "$OPEN_AFTER_INSTALL" == true ]]; then
-  open "$DEST_APP"
+  echo "==> 启动新安装的 ProfileDeck"
+  /usr/bin/open -na "$DEST_APP"
 fi
 
 echo
