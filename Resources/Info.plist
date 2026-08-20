@@ -5,6 +5,7 @@
 	<key>CFBundleDisplayName</key><string>ProfileDeck</string>
 	<key>CFBundleExecutable</key><string>ProfileDeck</string>
 	<key>CFBundleIdentifier</key><string>com.by.ProfileDeck</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleName</key><string>ProfileDeck</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>0.1.0</string>
