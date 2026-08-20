@@ -6,7 +6,8 @@ struct WebViewContainer: NSViewRepresentable {
     let webView: WKWebView
 
     func makeNSView(context: Context) -> WKWebView {
-        webView
+        webView.autoresizingMask = [.width, .height]
+        return webView
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {}

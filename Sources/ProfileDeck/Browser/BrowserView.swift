@@ -15,6 +15,7 @@ struct BrowserView: View {
             if let selectedTab = session.selectedTab {
                 WebViewContainer(webView: selectedTab.webView)
                     .id(selectedTab.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

@@ -3,11 +3,17 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ProfileDeckCore
 
-/// Dub 风格工作区侧栏，承载分组、拖放、删除和恢复入口。
+/// 侧栏统一使用的浅灰背景，避免系统语义色在不同窗口状态下产生过深灰色。
+private let sidebarBackground = Color(red: 0.955, green: 0.965, blue: 0.97)
+
+/// 工作区侧栏，使用可折叠分组、身份卡片和固定底部导航组织主要功能。
 struct SidebarView: View {
     @ObservedObject var model: AppModel
     let onManageCookies: () -> Void
     let onRevealDataDirectory: () -> Void
+
+    @State private var expandedGroupIDs: Set<UUID> = []
+    @State private var isUngroupedExpanded = true
     @State private var pendingDeleteGroup: WorkspaceGroup?
     @State private var isAddingGroup = false
     @State private var isAddingWorkspace = false
@@ -15,37 +21,31 @@ struct SidebarView: View {
     @State private var newWorkspaceGroupID: UUID?
     @State private var workspaceDropTarget: WorkspaceDropTarget?
     @State private var groupDropTarget: UUID?
-    @State private var pendingPermanentDeletion: DeletionRecord?
-    @State private var confirmsClearRecentDeletions = false
+    @State private var showsRecentDeletions = false
 
     private var orderedGroups: [WorkspaceGroup] {
         model.state.groups.sorted { $0.order < $1.order }
     }
 
     var body: some View {
-        List(selection: $model.selectedWorkspaceID) {
-            ForEach(Array(orderedGroups.enumerated()), id: \.element.id) { index, group in
-                Section {
-                    workspaceRows(in: group.id)
-                } header: {
-                    groupHeader(group, index: index)
-                }
-            }
-
-            Section {
-                workspaceRows(in: nil)
-            } header: {
-                ungroupedHeader
-            }
-
-            recentDeletions
+        VStack(spacing: 0) {
+            sidebarToolbar
+            Divider()
+            workspaceTree
+            Divider()
+            toolsFooter
         }
-        .listStyle(.sidebar)
-        .font(.system(size: 13))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(sidebarBackground)
         .navigationTitle("ProfileDeck")
-        .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
-        .safeAreaInset(edge: .top) { sidebarToolbar }
-        .safeAreaInset(edge: .bottom) { toolsFooter }
+        .navigationSplitViewColumnWidth(min: 250, ideal: 286, max: 360)
+        .onAppear {
+            expandedGroupIDs.formUnion(model.state.groups.map(\.id))
+        }
+        .onChange(of: model.state.groups.map(\.id)) { oldIDs, newIDs in
+            expandedGroupIDs.formUnion(Set(newIDs).subtracting(oldIDs))
+            expandedGroupIDs.formIntersection(newIDs)
+        }
         .alert("新建分组", isPresented: $isAddingGroup) {
             TextField("分组名称", text: $draftName)
             Button("创建") {
@@ -82,42 +82,22 @@ struct SidebarView: View {
         } message: { group in
             Text("“\(group.name)”包含 \(model.state.workspaces(in: group.id).count) 个工作区。网站数据会保留，之后可从最近删除恢复。")
         }
-        .confirmationDialog(
-            "永久删除工作区？",
-            isPresented: Binding(
-                get: { pendingPermanentDeletion != nil },
-                set: { if !$0 { pendingPermanentDeletion = nil } }
-            ),
-            presenting: pendingPermanentDeletion
-        ) { record in
-            Button("永久删除", role: .destructive) {
-                model.permanentlyDeleteDeletion(id: record.id)
-                pendingPermanentDeletion = nil
-            }
-            Button("取消", role: .cancel) { pendingPermanentDeletion = nil }
-        } message: { record in
-            Text("将永久删除 \(record.workspaces.count) 个工作区的 Cookie 和全部网站数据，此操作无法恢复。")
-        }
-        .confirmationDialog("清空最近删除？", isPresented: $confirmsClearRecentDeletions) {
-            Button("全部永久删除", role: .destructive) {
-                model.clearRecentDeletions()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("将永久删除最近删除中所有工作区的 Cookie 和网站数据，此操作无法恢复。")
+        .sheet(isPresented: $showsRecentDeletions) {
+            RecentDeletionsView(model: model)
         }
     }
 
-    /// 侧栏顶部的新增入口。
+    /// 侧栏顶部标题和全局新增入口。
     private var sidebarToolbar: some View {
-        HStack {
+        HStack(spacing: 12) {
             Text("工作区")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
             Spacer()
             Button {
                 beginAddingWorkspace(to: nil)
             } label: {
                 Image(systemName: "plus.square")
+                    .font(.system(size: 15, weight: .medium))
             }
             .buttonStyle(.plain)
             .help("新建未分组工作区")
@@ -126,52 +106,80 @@ struct SidebarView: View {
                 isAddingGroup = true
             } label: {
                 Image(systemName: "folder.badge.plus")
+                    .font(.system(size: 15, weight: .medium))
             }
             .buttonStyle(.plain)
             .help("新建分组")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.bar)
+        .padding(.horizontal, 16)
+        .frame(height: 54)
+        .background(sidebarBackground)
     }
 
-    /// 将低频工具固定在侧栏底部，避免挤占工作区列表的纵向空间。
-    private var toolsFooter: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("工具")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-            VStack(spacing: 8) {
-                Button(action: onManageCookies) {
-                    Label("Cookie 管理", systemImage: "shippingbox")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+    /// 可独立滚动的分组和工作区树。
+    private var workspaceTree: some View {
+        ScrollView {
+            LazyVStack(spacing: 18) {
+                ForEach(Array(orderedGroups.enumerated()), id: \.element.id) { index, group in
+                    groupSection(group, index: index)
                 }
-                .disabled(model.selectedWorkspaceID == nil)
-                Button(action: onRevealDataDirectory) {
-                    Label("显示数据目录", systemImage: "folder")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                ungroupedSection
             }
-            .buttonStyle(.borderless)
-            .font(.system(size: 13))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 14)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .background(.bar)
+        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 普通分组标题，同时接收工作区跨组移动和分组重排。
-    private func groupHeader(_ group: WorkspaceGroup, index: Int) -> some View {
-        HStack {
-            Label(group.name, systemImage: "folder")
-            Spacer()
+    /// 普通分组区块，折叠时只保留标题和数量徽标。
+    @ViewBuilder
+    private func groupSection(_ group: WorkspaceGroup, index: Int) -> some View {
+        let workspaces = model.state.workspaces(in: group.id)
+        VStack(spacing: 8) {
+            groupHeader(group, count: workspaces.count, index: index)
+            if expandedGroupIDs.contains(group.id) {
+                workspaceRows(workspaces, in: group.id)
+            }
+        }
+    }
+
+    /// 固定置底于工作区树尾部的“未分组”区块。
+    private var ungroupedSection: some View {
+        let workspaces = model.state.workspaces(in: nil)
+        return VStack(spacing: 8) {
+            ungroupedHeader(count: workspaces.count)
+            if isUngroupedExpanded {
+                workspaceRows(workspaces, in: nil)
+            }
+        }
+    }
+
+    /// 普通分组标题，同时承载折叠、新建、删除、分组排序和跨组投放。
+    private func groupHeader(_ group: WorkspaceGroup, count: Int, index: Int) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                toggleGroup(group.id)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: expandedGroupIDs.contains(group.id) ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 12)
+                    Text(group.name)
+                        .lineLimit(1)
+                    countBadge(count)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 4)
             Button {
                 beginAddingWorkspace(to: group.id)
             } label: {
                 Image(systemName: "plus")
             }
             .buttonStyle(.plain)
+            .help("在“\(group.name)”中新建工作区")
             Menu {
                 Button("仅删除分组") { requestGroupDeletion(group) }
                 Button("删除分组和工作区", role: .destructive) {
@@ -187,13 +195,15 @@ struct SidebarView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 5)
-        .font(.system(size: 12, weight: .semibold))
-        .background(groupDropTarget == group.id ? Color.blue.opacity(0.12) : .clear)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .frame(height: 32)
+        .background(groupDropTarget == group.id ? Color.accentColor.opacity(0.1) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay {
-            RoundedRectangle(cornerRadius: 7)
-                .stroke(groupDropTarget == group.id ? Color.blue : .clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(groupDropTarget == group.id ? Color.accentColor : .clear, lineWidth: 1)
         }
         .draggable(GroupDragItem(id: group.id))
         .dropDestination(for: GroupDragItem.self) { items, _ in
@@ -205,17 +215,30 @@ struct SidebarView: View {
         }
         .dropDestination(for: WorkspaceDragItem.self) { items, _ in
             guard let item = items.first else { return false }
-            model.moveWorkspace(id: item.id, toGroupID: group.id, at: model.state.workspaces(in: group.id).count)
+            model.moveWorkspace(id: item.id, toGroupID: group.id, at: count)
+            expandedGroupIDs.insert(group.id)
             return true
         } isTargeted: { targeted in
             workspaceDropTarget = targeted ? .group(group.id) : nil
         }
     }
 
-    /// 固定置底的系统“未分组”标题，只接收工作区，不参与分组拖动。
-    private var ungroupedHeader: some View {
-        HStack {
-            Label("未分组", systemImage: "tray")
+    /// 未分组标题支持折叠、新建和工作区投放，但不参与分组排序或删除。
+    private func ungroupedHeader(count: Int) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                isUngroupedExpanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isUngroupedExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 12)
+                    Text("未分组")
+                    countBadge(count)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Spacer()
             Button {
                 beginAddingWorkspace(to: nil)
@@ -223,35 +246,39 @@ struct SidebarView: View {
                 Image(systemName: "plus")
             }
             .buttonStyle(.plain)
+            .help("新建未分组工作区")
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 5)
-        .font(.system(size: 12, weight: .semibold))
-        .background(workspaceDropTarget == .ungrouped ? Color.blue.opacity(0.12) : .clear)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .frame(height: 32)
+        .background(workspaceDropTarget == .ungrouped ? Color.accentColor.opacity(0.1) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay {
-            RoundedRectangle(cornerRadius: 7)
-                .stroke(workspaceDropTarget == .ungrouped ? Color.blue : .clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(workspaceDropTarget == .ungrouped ? Color.accentColor : .clear, lineWidth: 1)
         }
         .dropDestination(for: WorkspaceDragItem.self) { items, _ in
             guard let item = items.first else { return false }
-            model.moveWorkspace(id: item.id, toGroupID: nil, at: model.state.workspaces(in: nil).count)
+            model.moveWorkspace(id: item.id, toGroupID: nil, at: count)
+            isUngroupedExpanded = true
             return true
         } isTargeted: { targeted in
             workspaceDropTarget = targeted ? .ungrouped : nil
         }
     }
 
-    /// 构造指定分组的工作区条目，并显示插入位置反馈。
+    /// 构造指定分组的双行工作区卡片。
     @ViewBuilder
-    private func workspaceRows(in groupID: UUID?) -> some View {
-        let workspaces = model.state.workspaces(in: groupID)
+    private func workspaceRows(_ workspaces: [Workspace], in groupID: UUID?) -> some View {
         ForEach(Array(workspaces.enumerated()), id: \.element.id) { index, workspace in
-            WorkspaceRow(
+            WorkspaceCard(
                 workspace: workspace,
+                isSelected: model.selectedWorkspaceID == workspace.id,
                 isDropTarget: workspaceDropTarget == .row(groupID, index),
+                onSelect: { model.selectedWorkspaceID = workspace.id },
                 onDelete: { model.deleteWorkspace(id: workspace.id) }
             )
-            .tag(workspace.id)
             .draggable(WorkspaceDragItem(id: workspace.id))
             .dropDestination(for: WorkspaceDragItem.self) { items, _ in
                 guard let item = items.first else { return false }
@@ -263,59 +290,48 @@ struct SidebarView: View {
         }
     }
 
-    /// 最近删除列表，恢复时由领域层重建原分组和顺序。
-    private var recentDeletions: some View {
-        Section {
-            if model.state.recentDeletions.isEmpty {
-                Text("暂无最近删除")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(model.state.recentDeletions) { record in
-                    VStack(alignment: .leading, spacing: 7) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(record.originalGroup?.name ?? record.workspaces.first?.name ?? "工作区")
-                                .font(.system(size: 13, weight: .medium))
-                                .lineLimit(1)
-                            Text("\(record.workspaces.count) 个工作区")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                        HStack(spacing: 6) {
-                            Button {
-                                model.restoreDeletion(id: record.id)
-                            } label: {
-                                Label("恢复", systemImage: "arrow.uturn.backward")
-                            }
-                            .buttonStyle(.bordered)
-                            Button(role: .destructive) {
-                                pendingPermanentDeletion = record
-                            } label: {
-                                Label("永久删除", systemImage: "trash")
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(.red)
-                        }
-                        .controlSize(.small)
-                        .disabled(model.isPermanentlyDeleting(record.id))
-                    }
-                }
-            }
-        } header: {
-            HStack {
-                Label("最近删除", systemImage: "trash")
-                Spacer()
-                Button("清空", role: .destructive) {
-                    confirmsClearRecentDeletions = true
-                }
-                .buttonStyle(.borderless)
-                .font(.system(size: 11))
-                .disabled(
-                    model.state.recentDeletions.isEmpty ||
-                    !model.pendingPermanentDeletionIDs.isEmpty
-                )
-            }
-            .font(.system(size: 12, weight: .semibold))
+    /// 侧栏底部固定导航，不随工作区树滚动。
+    private var toolsFooter: some View {
+        VStack(spacing: 2) {
+            SidebarFooterButton(
+                title: "Cookie 管理",
+                systemImage: "key",
+                action: onManageCookies
+            )
+            .disabled(model.selectedWorkspaceID == nil)
+            SidebarFooterButton(
+                title: "最近删除",
+                systemImage: "trash",
+                badge: model.state.recentDeletions.count,
+                action: { showsRecentDeletions = true }
+            )
+            SidebarFooterButton(
+                title: "显示数据目录",
+                systemImage: "folder",
+                action: onRevealDataDirectory
+            )
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(sidebarBackground)
+    }
+
+    /// 创建紧凑数量徽标。
+    private func countBadge(_ count: Int) -> some View {
+        Text("\(count)")
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .frame(minHeight: 23)
+            .background(Color.primary.opacity(0.055), in: Capsule())
+    }
+
+    /// 展开或折叠指定分组。
+    private func toggleGroup(_ id: UUID) {
+        if expandedGroupIDs.contains(id) {
+            expandedGroupIDs.remove(id)
+        } else {
+            expandedGroupIDs.insert(id)
         }
     }
 
@@ -336,34 +352,89 @@ struct SidebarView: View {
     }
 }
 
-/// 单个工作区行，删除动作保留在行内菜单中。
-private struct WorkspaceRow: View {
+/// 双行工作区卡片，展示身份头像、网络状态、标签页数量和明确选中态。
+private struct WorkspaceCard: View {
     let workspace: Workspace
+    let isSelected: Bool
     let isDropTarget: Bool
+    let onSelect: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
-        HStack {
-            Label(workspace.name, systemImage: "person.crop.square")
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-            Spacer()
-            Menu {
-                Button("删除工作区", role: .destructive, action: onDelete)
-            } label: {
-                Image(systemName: "ellipsis")
+        HStack(spacing: 12) {
+            WorkspaceAvatarView(name: workspace.name)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(workspace.name)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text("系统网络 · \(workspace.tabs.count) 个标签页")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            Spacer(minLength: 4)
         }
-        .padding(.vertical, 3)
+        .padding(.horizontal, 12)
+        .frame(height: 72)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .background {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(isSelected ? Color.accentColor.opacity(0.13) : Color.clear)
+        }
+        .overlay(alignment: .leading) {
+            Capsule()
+                .fill(isSelected ? Color.accentColor : Color.clear)
+                .frame(width: 4, height: 44)
+                .offset(x: -1)
+        }
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(isDropTarget ? Color.blue : .clear)
+                .fill(isDropTarget ? Color.accentColor : Color.clear)
                 .frame(height: 2)
                 .offset(y: -4)
         }
-        .background(isDropTarget ? Color.blue.opacity(0.08) : .clear)
+        .onTapGesture(perform: onSelect)
+        .contextMenu {
+            Button("删除工作区", role: .destructive, action: onDelete)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// 底部导航行，使用一致的图标尺寸、行高和可选数量徽标。
+private struct SidebarFooterButton: View {
+    let title: String
+    let systemImage: String
+    var badge = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 13) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22)
+                Text(title)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .frame(minHeight: 22)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

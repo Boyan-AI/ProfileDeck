@@ -30,45 +30,50 @@ enum NewTabPage {
           }
         }
         * { box-sizing: border-box; }
-        html, body { width: 100%; height: 100%; margin: 0; }
+        html { width: 100%; height: 100%; margin: 0; }
         body {
-          display: grid;
-          place-items: center;
+          display: flex;
+          min-width: 100%;
+          min-height: 100%;
+          margin: 0;
+          align-items: center;
+          justify-content: center;
+          overflow: auto;
+          padding: clamp(24px, 5vh, 56px) 24px;
           background: var(--canvas);
           color: var(--ink);
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
           -webkit-font-smoothing: antialiased;
         }
         main {
-          width: min(720px, calc(100vw - 64px));
-          transform: translateY(-3vh);
+          width: min(560px, 100%);
           text-align: center;
         }
         .globe {
-          width: 70px;
-          height: 70px;
-          margin: 0 auto 22px;
+          width: clamp(48px, 8vh, 64px);
+          height: clamp(48px, 8vh, 64px);
+          margin: 0 auto clamp(12px, 2.5vh, 20px);
           color: var(--muted);
         }
         h1 {
-          margin: 0 0 30px;
-          font-size: 28px;
+          margin: 0 0 clamp(18px, 4vh, 28px);
+          font-size: clamp(22px, 3.2vh, 28px);
           font-weight: 680;
           letter-spacing: -0.02em;
         }
         .links {
           display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 18px;
+          grid-template-columns: repeat(3, minmax(110px, 1fr));
+          gap: clamp(10px, 2vw, 16px);
         }
         a {
           display: grid;
-          min-height: 132px;
+          min-height: clamp(92px, 15vh, 118px);
           place-items: center;
           align-content: center;
-          gap: 15px;
+          gap: clamp(8px, 2vh, 13px);
           border: 1px solid var(--border);
-          border-radius: 12px;
+          border-radius: 10px;
           background: var(--card);
           color: var(--ink);
           text-decoration: none;
@@ -77,17 +82,24 @@ enum NewTabPage {
         a:hover { background: var(--card-hover); transform: translateY(-1px); }
         a:focus-visible { outline: 3px solid #7da7ff; outline-offset: 2px; }
         .link-icon {
-          width: 34px;
-          height: 34px;
+          width: 30px;
+          height: 30px;
           display: grid;
           place-items: center;
-          font-size: 28px;
+          font-size: 24px;
           line-height: 1;
         }
-        .link-title { font-size: 17px; font-weight: 520; }
-        @media (max-width: 620px) {
+        .link-title { font-size: 15px; font-weight: 520; }
+        @media (max-width: 520px) {
+          body { align-items: flex-start; }
           .links { grid-template-columns: 1fr; }
-          a { min-height: 86px; }
+          a { min-height: 76px; }
+        }
+        @media (max-height: 480px) and (min-width: 521px) {
+          body { align-items: flex-start; padding-top: 20px; padding-bottom: 20px; }
+          .globe { width: 42px; height: 42px; margin-bottom: 8px; }
+          h1 { margin-bottom: 14px; font-size: 21px; }
+          a { min-height: 72px; }
         }
       </style>
     </head>
