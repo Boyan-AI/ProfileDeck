@@ -4,3 +4,4 @@ DerivedData/
 dist/
 *.xcodeproj/
 xcuserdata/
+.agent/plans/done/2026-0820-sessiondeck-workspace-design.md
