@@ -3,7 +3,7 @@ import SwiftUI
 /// 以工作区名称首字符生成稳定的蓝色身份头像，并附带网络状态点。
 struct WorkspaceAvatarView: View {
     let name: String
-    var size: CGFloat = 48
+    var size: CGFloat = 24
 
     private var initial: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,7 +30,7 @@ struct WorkspaceAvatarView: View {
                 .fill(Color(nsColor: .systemGray))
                 .frame(width: size * 0.28, height: size * 0.28)
                 .overlay {
-                    Circle().stroke(.white, lineWidth: 2)
+                    Circle().stroke(.white, lineWidth: 1.5)
                 }
                 .offset(x: 1, y: 1)
         }

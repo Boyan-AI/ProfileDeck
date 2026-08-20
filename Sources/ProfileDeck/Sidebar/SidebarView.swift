@@ -119,7 +119,7 @@ struct SidebarView: View {
     /// 可独立滚动的分组和工作区树。
     private var workspaceTree: some View {
         ScrollView {
-            LazyVStack(spacing: 18) {
+            LazyVStack(spacing: 12) {
                 ForEach(Array(orderedGroups.enumerated()), id: \.element.id) { index, group in
                     groupSection(group, index: index)
                 }
@@ -136,7 +136,7 @@ struct SidebarView: View {
     @ViewBuilder
     private func groupSection(_ group: WorkspaceGroup, index: Int) -> some View {
         let workspaces = model.state.workspaces(in: group.id)
-        VStack(spacing: 8) {
+        VStack(spacing: 5) {
             groupHeader(group, count: workspaces.count, index: index)
             if expandedGroupIDs.contains(group.id) {
                 workspaceRows(workspaces, in: group.id)
@@ -147,7 +147,7 @@ struct SidebarView: View {
     /// 固定置底于工作区树尾部的“未分组”区块。
     private var ungroupedSection: some View {
         let workspaces = model.state.workspaces(in: nil)
-        return VStack(spacing: 8) {
+        return VStack(spacing: 5) {
             ungroupedHeader(count: workspaces.count)
             if isUngroupedExpanded {
                 workspaceRows(workspaces, in: nil)
@@ -361,31 +361,31 @@ private struct WorkspaceCard: View {
     let onDelete: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             WorkspaceAvatarView(name: workspace.name)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(workspace.name)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text("系统网络 · \(workspace.tabs.count) 个标签页")
-                    .font(.system(size: 12))
+                    .font(.system(size: 9))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
         }
-        .padding(.horizontal, 12)
-        .frame(height: 72)
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 8)
+        .frame(height: 36)
+        .contentShape(RoundedRectangle(cornerRadius: 8))
         .background {
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 8)
                 .fill(isSelected ? Color.accentColor.opacity(0.13) : Color.clear)
         }
         .overlay(alignment: .leading) {
             Capsule()
                 .fill(isSelected ? Color.accentColor : Color.clear)
-                .frame(width: 4, height: 44)
+                .frame(width: 3, height: 24)
                 .offset(x: -1)
         }
         .overlay(alignment: .top) {
