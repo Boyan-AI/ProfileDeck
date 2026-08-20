@@ -14,11 +14,24 @@ scripts/build-app.sh
 
 本地应用会生成在 `dist/ProfileDeck.app`，不会覆盖桌面的旧版应用。
 
+## 一键安装到桌面
+
+在项目根目录执行：
+
+```bash
+./install-macos.sh
+# 只安装、不自动启动
+./install-macos.sh --no-open
+```
+
+脚本会构建最新版本并安装到 `~/Desktop/ProfileDeck.app`，只覆盖桌面上同名的 ProfileDeck，不会修改旧版 `SessionDeck.app`。
+
 ## 当前能力
 
 - 工作区分组、组内排序、跨组拖动和普通分组排序；“未分组”固定置底。
-- 工作区和分组的可恢复删除；恢复时重建原分组和显示顺序。
+- 工作区和分组的可恢复删除；恢复时重建原分组和显示顺序，并可确认后永久销毁对应网站数据。
 - 标签页新增、关闭、切换、地址导航、搜索、前进、后退和刷新。
+- 本地内置新标签页，提供 AnyRouter、GitHub 和 Linux.do 快捷入口。
 - 按工作区读取 Cookie，支持搜索、默认掩码、单条删除和清空当前工作区。
 - 打开 ProfileDeck 自己的数据目录。
 

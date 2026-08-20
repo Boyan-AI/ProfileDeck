@@ -75,7 +75,7 @@ final class BrowserTabController: NSObject, ObservableObject, Identifiable {
     private func loadPersistedURL() {
         guard let url = URL(string: urlString) else { return }
         if url.absoluteString == "about:blank" {
-            webView.loadHTMLString("", baseURL: nil)
+            webView.loadHTMLString(NewTabPage.html, baseURL: nil)
         } else {
             webView.load(URLRequest(url: url))
         }

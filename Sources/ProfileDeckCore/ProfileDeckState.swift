@@ -145,6 +145,24 @@ public struct ProfileDeckState: Codable, Equatable, Sendable {
         normalizeOrders()
     }
 
+    /// 永久移除指定最近删除记录，并返回需要销毁的稳定 Data Store UUID。
+    @discardableResult
+    public mutating func permanentlyDeleteDeletions(ids: Set<UUID>) -> [UUID] {
+        let dataStoreIdentifiers = recentDeletions
+            .filter { ids.contains($0.id) }
+            .flatMap(\.workspaces)
+            .map(\.dataStoreIdentifier)
+        recentDeletions.removeAll { ids.contains($0.id) }
+        return Array(Set(dataStoreIdentifiers)).sorted { $0.uuidString < $1.uuidString }
+    }
+
+    /// 清空全部最近删除记录，并返回需要销毁的稳定 Data Store UUID。
+    @discardableResult
+    public mutating func clearRecentDeletions() -> [UUID] {
+        let ids = Set(recentDeletions.map(\.id))
+        return permanentlyDeleteDeletions(ids: ids)
+    }
+
     /// 规范所有显示顺序，消除持久化文件中的重复或空洞序号。
     public mutating func normalizeOrders() {
         normalizeGroupOrders()

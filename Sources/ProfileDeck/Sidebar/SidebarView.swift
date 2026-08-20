@@ -15,6 +15,8 @@ struct SidebarView: View {
     @State private var newWorkspaceGroupID: UUID?
     @State private var workspaceDropTarget: WorkspaceDropTarget?
     @State private var groupDropTarget: UUID?
+    @State private var pendingPermanentDeletion: DeletionRecord?
+    @State private var confirmsClearRecentDeletions = false
 
     private var orderedGroups: [WorkspaceGroup] {
         model.state.groups.sorted { $0.order < $1.order }
@@ -37,21 +39,13 @@ struct SidebarView: View {
             }
 
             recentDeletions
-
-            Section("工具") {
-                Button(action: onManageCookies) {
-                    Label("Cookie 管理", systemImage: "shippingbox")
-                }
-                .disabled(model.selectedWorkspaceID == nil)
-                Button(action: onRevealDataDirectory) {
-                    Label("显示数据目录", systemImage: "folder")
-                }
-            }
         }
         .listStyle(.sidebar)
+        .font(.system(size: 13))
         .navigationTitle("ProfileDeck")
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         .safeAreaInset(edge: .top) { sidebarToolbar }
+        .safeAreaInset(edge: .bottom) { toolsFooter }
         .alert("新建分组", isPresented: $isAddingGroup) {
             TextField("分组名称", text: $draftName)
             Button("创建") {
@@ -88,13 +82,37 @@ struct SidebarView: View {
         } message: { group in
             Text("“\(group.name)”包含 \(model.state.workspaces(in: group.id).count) 个工作区。网站数据会保留，之后可从最近删除恢复。")
         }
+        .confirmationDialog(
+            "永久删除工作区？",
+            isPresented: Binding(
+                get: { pendingPermanentDeletion != nil },
+                set: { if !$0 { pendingPermanentDeletion = nil } }
+            ),
+            presenting: pendingPermanentDeletion
+        ) { record in
+            Button("永久删除", role: .destructive) {
+                model.permanentlyDeleteDeletion(id: record.id)
+                pendingPermanentDeletion = nil
+            }
+            Button("取消", role: .cancel) { pendingPermanentDeletion = nil }
+        } message: { record in
+            Text("将永久删除 \(record.workspaces.count) 个工作区的 Cookie 和全部网站数据，此操作无法恢复。")
+        }
+        .confirmationDialog("清空最近删除？", isPresented: $confirmsClearRecentDeletions) {
+            Button("全部永久删除", role: .destructive) {
+                model.clearRecentDeletions()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将永久删除最近删除中所有工作区的 Cookie 和网站数据，此操作无法恢复。")
+        }
     }
 
     /// 侧栏顶部的新增入口。
     private var sidebarToolbar: some View {
         HStack {
             Text("工作区")
-                .font(.headline)
+                .font(.system(size: 16, weight: .semibold))
             Spacer()
             Button {
                 beginAddingWorkspace(to: nil)
@@ -114,6 +132,32 @@ struct SidebarView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    /// 将低频工具固定在侧栏底部，避免挤占工作区列表的纵向空间。
+    private var toolsFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("工具")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+            VStack(spacing: 8) {
+                Button(action: onManageCookies) {
+                    Label("Cookie 管理", systemImage: "shippingbox")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .disabled(model.selectedWorkspaceID == nil)
+                Button(action: onRevealDataDirectory) {
+                    Label("显示数据目录", systemImage: "folder")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 13))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
         .background(.bar)
     }
 
@@ -145,6 +189,7 @@ struct SidebarView: View {
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 5)
+        .font(.system(size: 12, weight: .semibold))
         .background(groupDropTarget == group.id ? Color.blue.opacity(0.12) : .clear)
         .overlay {
             RoundedRectangle(cornerRadius: 7)
@@ -181,6 +226,7 @@ struct SidebarView: View {
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 5)
+        .font(.system(size: 12, weight: .semibold))
         .background(workspaceDropTarget == .ungrouped ? Color.blue.opacity(0.12) : .clear)
         .overlay {
             RoundedRectangle(cornerRadius: 7)
@@ -222,25 +268,54 @@ struct SidebarView: View {
         Section {
             if model.state.recentDeletions.isEmpty {
                 Text("暂无最近删除")
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(model.state.recentDeletions) { record in
-                    HStack {
+                    VStack(alignment: .leading, spacing: 7) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(record.originalGroup?.name ?? record.workspaces.first?.name ?? "工作区")
+                                .font(.system(size: 13, weight: .medium))
                                 .lineLimit(1)
                             Text("\(record.workspaces.count) 个工作区")
-                                .font(.caption)
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        Button("恢复") { model.restoreDeletion(id: record.id) }
-                            .buttonStyle(.borderless)
+                        HStack(spacing: 6) {
+                            Button {
+                                model.restoreDeletion(id: record.id)
+                            } label: {
+                                Label("恢复", systemImage: "arrow.uturn.backward")
+                            }
+                            .buttonStyle(.bordered)
+                            Button(role: .destructive) {
+                                pendingPermanentDeletion = record
+                            } label: {
+                                Label("永久删除", systemImage: "trash")
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.red)
+                        }
+                        .controlSize(.small)
+                        .disabled(model.isPermanentlyDeleting(record.id))
                     }
                 }
             }
         } header: {
-            Label("最近删除", systemImage: "trash")
+            HStack {
+                Label("最近删除", systemImage: "trash")
+                Spacer()
+                Button("清空", role: .destructive) {
+                    confirmsClearRecentDeletions = true
+                }
+                .buttonStyle(.borderless)
+                .font(.system(size: 11))
+                .disabled(
+                    model.state.recentDeletions.isEmpty ||
+                    !model.pendingPermanentDeletionIDs.isEmpty
+                )
+            }
+            .font(.system(size: 12, weight: .semibold))
         }
     }
 
@@ -270,6 +345,7 @@ private struct WorkspaceRow: View {
     var body: some View {
         HStack {
             Label(workspace.name, systemImage: "person.crop.square")
+                .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
             Spacer()
             Menu {

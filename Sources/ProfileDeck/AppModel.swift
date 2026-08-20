@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import WebKit
 import ProfileDeckCore
 
 /// 连接持久化领域状态和 WebKit 浏览会话的应用级模型。
@@ -8,6 +9,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var state: ProfileDeckState
     @Published var selectedWorkspaceID: UUID?
     @Published private(set) var persistenceErrorMessage: String?
+    @Published private(set) var pendingPermanentDeletionIDs: Set<UUID> = []
 
     private let store: ProfileDeckStore
     private var sessions: [UUID: BrowserSession] = [:]
@@ -119,6 +121,53 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 判断最近删除记录是否正在销毁网站数据，供界面禁用重复操作。
+    func isPermanentlyDeleting(_ id: UUID) -> Bool {
+        pendingPermanentDeletionIDs.contains(id)
+    }
+
+    /// 销毁单条记录的网站数据，成功后再从最近删除移除记录。
+    func permanentlyDeleteDeletion(id: UUID) {
+        guard let record = state.recentDeletions.first(where: { $0.id == id }),
+              !pendingPermanentDeletionIDs.contains(id) else { return }
+        let identifiers = Array(Set(record.workspaces.map(\.dataStoreIdentifier)))
+        pendingPermanentDeletionIDs.insert(id)
+        removeWebsiteDataStores(identifiers) { [weak self] result in
+            guard let self else { return }
+            self.pendingPermanentDeletionIDs.remove(id)
+            switch result {
+            case .success:
+                var updated = self.state
+                updated.permanentlyDeleteDeletions(ids: [id])
+                self.commit(updated)
+            case .failure(let error):
+                self.persistenceErrorMessage = "永久删除失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// 销毁当前全部最近删除记录的网站数据，成功后再清空对应记录。
+    func clearRecentDeletions() {
+        let recordIDs = Set(state.recentDeletions.map(\.id))
+        guard !recordIDs.isEmpty, pendingPermanentDeletionIDs.isDisjoint(with: recordIDs) else { return }
+        let identifiers = Array(Set(
+            state.recentDeletions.flatMap(\.workspaces).map(\.dataStoreIdentifier)
+        ))
+        pendingPermanentDeletionIDs.formUnion(recordIDs)
+        removeWebsiteDataStores(identifiers) { [weak self] result in
+            guard let self else { return }
+            self.pendingPermanentDeletionIDs.subtract(recordIDs)
+            switch result {
+            case .success:
+                var updated = self.state
+                updated.permanentlyDeleteDeletions(ids: recordIDs)
+                self.commit(updated)
+            case .failure(let error):
+                self.persistenceErrorMessage = "清空最近删除失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
     /// 清除已展示的持久化错误提示。
     func dismissPersistenceError() {
         persistenceErrorMessage = nil
@@ -131,6 +180,26 @@ final class AppModel: ObservableObject {
         updated.workspaces[index].tabs = workspace.tabs
         updated.workspaces[index].selectedTabID = workspace.selectedTabID
         commit(updated)
+    }
+
+    /// 依次销毁 WebKit Data Store，任一失败立即停止并保留最近删除记录。
+    private func removeWebsiteDataStores(
+        _ identifiers: [UUID],
+        index: Int = 0,
+        completion: @escaping (Result<Void, any Error>) -> Void
+    ) {
+        guard index < identifiers.count else {
+            completion(.success(()))
+            return
+        }
+        WKWebsiteDataStore.remove(forIdentifier: identifiers[index]) { [weak self] error in
+            guard let self else { return }
+            if let error {
+                completion(.failure(error))
+            } else {
+                self.removeWebsiteDataStores(identifiers, index: index + 1, completion: completion)
+            }
+        }
     }
 
     /// 发布并持久化一次领域状态变更，保存失败时向界面暴露错误。

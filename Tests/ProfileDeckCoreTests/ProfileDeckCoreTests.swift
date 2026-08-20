@@ -127,6 +127,32 @@ func deleteAndRestoreWorkspace() {
     #expect(state.workspaces.first { $0.id == fixture.workspaceA.id }?.dataStoreIdentifier == fixture.workspaceA.dataStoreIdentifier)
 }
 
+@Test("永久删除返回对应网站数据标识")
+func permanentlyDeleteReturnsDataStoreIdentifiers() {
+    let fixture = Fixture()
+    var state = fixture.state
+    let recordID = state.deleteWorkspace(id: fixture.workspaceA.id)!
+
+    let identifiers = state.permanentlyDeleteDeletions(ids: [recordID])
+
+    #expect(identifiers == [fixture.workspaceA.dataStoreIdentifier])
+    #expect(state.recentDeletions.isEmpty)
+    #expect(!state.workspaces.contains { $0.id == fixture.workspaceA.id })
+}
+
+@Test("清空最近删除返回全部网站数据标识")
+func clearRecentDeletionsReturnsAllDataStoreIdentifiers() {
+    let fixture = Fixture()
+    var state = fixture.state
+    state.deleteWorkspace(id: fixture.workspaceA.id)
+    state.deleteWorkspace(id: fixture.workspaceC.id)
+
+    let identifiers = Set(state.clearRecentDeletions())
+
+    #expect(identifiers == [fixture.workspaceA.dataStoreIdentifier, fixture.workspaceC.dataStoreIdentifier])
+    #expect(state.recentDeletions.isEmpty)
+}
+
 /// 提供确定性的领域模型测试数据。
 private struct Fixture {
     let groupA = WorkspaceGroup(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "工作", order: 0)

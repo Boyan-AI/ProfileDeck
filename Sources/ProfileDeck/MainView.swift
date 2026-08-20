@@ -23,7 +23,7 @@ struct MainView: View {
             }
         }
         .alert(
-            "无法保存数据",
+            "操作失败",
             isPresented: Binding(
                 get: { model.persistenceErrorMessage != nil },
                 set: { if !$0 { model.dismissPersistenceError() } }

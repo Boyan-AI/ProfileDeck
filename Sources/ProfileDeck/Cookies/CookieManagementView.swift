@@ -24,7 +24,14 @@ struct CookieManagementView: View {
             Divider()
             content
         }
-        .frame(minWidth: 720, minHeight: 500)
+        .frame(
+            minWidth: 720,
+            maxWidth: .infinity,
+            minHeight: 500,
+            maxHeight: .infinity,
+            alignment: .topLeading
+        )
+        .background(Color(nsColor: .windowBackgroundColor))
         .task { manager.loadCookies() }
         .confirmationDialog("清空当前工作区 Cookie？", isPresented: $confirmsClearAll) {
             Button("清空 Cookie", role: .destructive, action: manager.deleteAll)
@@ -69,21 +76,23 @@ struct CookieManagementView: View {
     /// Cookie 列表或对应空状态。
     @ViewBuilder
     private var content: some View {
-        if manager.isLoading && manager.cookies.isEmpty {
-            ProgressView("正在读取 Cookie…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if manager.filteredCookies.isEmpty {
-            ContentUnavailableView(
-                manager.searchQuery.isEmpty ? "当前工作区没有 Cookie" : "没有匹配的 Cookie",
-                systemImage: "text.magnifyingglass"
-            )
-        } else {
-            List(manager.filteredCookies, id: \.self) { cookie in
-                CookieRow(cookie: cookie, revealsValue: manager.revealsValues) {
-                    manager.delete(cookie)
+        Group {
+            if manager.isLoading && manager.cookies.isEmpty {
+                ProgressView("正在读取 Cookie…")
+            } else if manager.filteredCookies.isEmpty {
+                ContentUnavailableView(
+                    manager.searchQuery.isEmpty ? "当前工作区没有 Cookie" : "没有匹配的 Cookie",
+                    systemImage: "text.magnifyingglass"
+                )
+            } else {
+                List(manager.filteredCookies, id: \.self) { cookie in
+                    CookieRow(cookie: cookie, revealsValue: manager.revealsValues) {
+                        manager.delete(cookie)
+                    }
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
