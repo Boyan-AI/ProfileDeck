@@ -1,0 +1,1102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ProfileDeck 工作区交互原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #ffffff;
+      --paper: #f5f5f5;
+      --paper-soft: #fafafa;
+      --ink: #171717;
+      --ink-strong: #0a0a0a;
+      --muted: #737373;
+      --border: #e5e5e5;
+      --border-strong: #d4d4d4;
+      --blue: #2563eb;
+      --blue-soft: #dbeafe;
+      --blue-pale: #eff6ff;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --success: #15803d;
+      --shadow: 0 18px 60px rgba(23, 23, 23, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-width: 880px;
+      min-height: 680px;
+      overflow: hidden;
+      background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 45%, #ecfeff 100%);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input { font: inherit; }
+
+    button {
+      color: inherit;
+      cursor: pointer;
+    }
+
+    button:focus-visible, input:focus-visible, [draggable="true"]:focus-visible {
+      outline: 3px solid rgba(37, 99, 235, 0.3);
+      outline-offset: 2px;
+    }
+
+    .prototype-shell {
+      width: calc(100vw - 48px);
+      height: calc(100vh - 48px);
+      margin: 24px;
+      overflow: hidden;
+      background: var(--canvas);
+      border: 1px solid rgba(212, 212, 212, 0.9);
+      border-radius: 16px;
+      box-shadow: 0 24px 80px rgba(15, 23, 42, 0.18), 0 0 0 4px rgba(255, 255, 255, 0.55);
+    }
+
+    .titlebar {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      height: 52px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.96);
+    }
+
+    .window-identity { display: flex; align-items: center; gap: 18px; }
+    .traffic-lights { display: flex; gap: 8px; }
+    .traffic-light { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.07); }
+    .traffic-light.red { background: #ff5f57; }
+    .traffic-light.yellow { background: #febc2e; }
+    .traffic-light.green { background: #28c840; }
+    .app-name { font-size: 13px; font-weight: 600; color: #525252; }
+
+    .mode-switch {
+      display: flex;
+      gap: 2px;
+      padding: 3px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--paper);
+    }
+
+    .mode-switch button {
+      min-width: 92px;
+      padding: 6px 14px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .mode-switch button.active { background: var(--canvas); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09); }
+    .prototype-label { justify-self: end; color: var(--muted); font-size: 11px; letter-spacing: 0.02em; }
+
+    .app-body {
+      display: grid;
+      grid-template-columns: 304px minmax(0, 1fr);
+      height: calc(100% - 52px);
+    }
+
+    .sidebar {
+      display: flex;
+      min-width: 0;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      background: var(--paper-soft);
+    }
+
+    .sidebar-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 18px 16px 12px;
+    }
+
+    .sidebar-heading h1 { margin: 0 0 4px; font-size: 15px; line-height: 1.2; font-weight: 650; }
+    .sidebar-heading p { margin: 0; color: var(--muted); font-size: 11px; }
+
+    .icon-button {
+      display: inline-grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      font-size: 17px;
+    }
+
+    .icon-button:hover { border-color: var(--border); background: var(--canvas); }
+
+    .groups {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 4px 10px 18px;
+    }
+
+    .workspace-group {
+      position: relative;
+      margin: 0 0 10px;
+      padding: 2px;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      transition: border-color 130ms ease, background 130ms ease, transform 130ms ease;
+    }
+
+    .workspace-group.is-group-dragging { opacity: 0.45; }
+    .workspace-group.is-drop-target { border-color: var(--blue); background: var(--blue-pale); }
+    .workspace-group.is-before::before {
+      position: absolute;
+      z-index: 5;
+      top: -6px;
+      right: 2px;
+      left: 2px;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--blue);
+      content: "";
+    }
+
+    .group-header {
+      display: grid;
+      grid-template-columns: 22px minmax(0, 1fr) auto auto;
+      align-items: center;
+      min-height: 34px;
+      padding: 2px 3px 2px 6px;
+      border-radius: 8px;
+      color: #525252;
+      user-select: none;
+    }
+
+    .group-header[draggable="true"] { cursor: grab; }
+    .group-header[draggable="true"]:active { cursor: grabbing; }
+    .group-header:hover { background: #f0f0f0; }
+    .group-toggle { color: #a3a3a3; font-size: 11px; }
+    .group-name { overflow: hidden; font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .group-count { min-width: 22px; color: #a3a3a3; font-size: 11px; text-align: center; }
+    .group-actions { display: flex; gap: 1px; opacity: 0; transition: opacity 120ms ease; }
+    .group-header:hover .group-actions, .group-header:focus-within .group-actions { opacity: 1; }
+    .group-actions .icon-button { width: 25px; height: 25px; font-size: 14px; }
+
+    .workspace-list { display: grid; gap: 4px; padding: 3px 0 0; }
+
+    .workspace-item {
+      position: relative;
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr) auto;
+      align-items: center;
+      min-height: 54px;
+      padding: 7px 9px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: transparent;
+      cursor: grab;
+      text-align: left;
+      user-select: none;
+      transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+    }
+
+    .workspace-item:hover { border-color: var(--border); background: var(--canvas); }
+    .workspace-item.selected { border-color: #bfdbfe; background: var(--blue-soft); }
+    .workspace-item.is-dragging { opacity: 0.36; transform: scale(0.985); }
+    .workspace-item.is-drop-before::before,
+    .workspace-item.is-drop-after::after {
+      position: absolute;
+      z-index: 6;
+      right: 5px;
+      left: 5px;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--blue);
+      content: "";
+    }
+
+    .workspace-item.is-drop-before::before { top: -3px; }
+    .workspace-item.is-drop-after::after { bottom: -3px; }
+
+    .workspace-avatar {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--ink-strong);
+      color: white;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .workspace-item.selected .workspace-avatar { background: var(--blue); }
+    .workspace-copy { min-width: 0; }
+    .workspace-title { overflow: hidden; color: var(--ink); font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .workspace-meta { overflow: hidden; margin-top: 3px; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .network-dot { width: 7px; height: 7px; border: 2px solid var(--canvas); border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 1px #bbf7d0; }
+    .workspace-item.selected .network-dot { border-color: var(--blue-soft); }
+
+    .empty-group {
+      margin: 4px 4px 2px;
+      padding: 13px 9px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 11px;
+      text-align: center;
+    }
+
+    .sidebar-footer { display: grid; gap: 3px; padding: 10px; border-top: 1px solid var(--border); background: var(--paper-soft); }
+    .footer-action {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 34px;
+      padding: 7px 9px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: #525252;
+      font-size: 12px;
+      text-align: left;
+    }
+
+    .footer-action:hover { background: #ededed; }
+    .footer-action .glyph { width: 18px; color: #737373; text-align: center; }
+    .footer-action .badge { margin-left: auto; padding: 2px 7px; border-radius: 999px; background: var(--paper); color: var(--muted); font-size: 10px; }
+
+    .browser-area { min-width: 0; background: var(--canvas); }
+    .tabbar { display: flex; align-items: end; height: 48px; padding: 8px 12px 0; border-bottom: 1px solid var(--border); background: var(--paper-soft); }
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 210px;
+      height: 40px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      border-bottom-color: var(--canvas);
+      border-radius: 10px 10px 0 0;
+      background: var(--canvas);
+      font-size: 12px;
+    }
+
+    .tab-favicon { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--paper); font-size: 11px; }
+    .tab-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tab-close { border: 0; background: transparent; color: #a3a3a3; }
+    .new-tab { margin: 0 0 7px 7px; }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: auto minmax(240px, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      min-height: 56px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-controls, .toolbar-actions { display: flex; align-items: center; gap: 4px; }
+    .nav-controls .icon-button, .toolbar-actions .icon-button { color: #525252; }
+    .address-field {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--canvas);
+    }
+
+    .address-field:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(23, 23, 23, 0.08); }
+    .address-field span { color: #a3a3a3; }
+    .address-field input { width: 100%; min-width: 0; border: 0; outline: 0; color: var(--ink); font-size: 12px; }
+
+    .isolation-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--paper-soft);
+      color: #525252;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    .browser-canvas {
+      position: relative;
+      height: calc(100% - 104px);
+      overflow: auto;
+      background:
+        radial-gradient(circle at 82% 20%, rgba(219, 234, 254, 0.65), transparent 28%),
+        radial-gradient(circle at 18% 76%, rgba(204, 251, 241, 0.48), transparent 26%),
+        var(--canvas);
+    }
+
+    .welcome {
+      display: grid;
+      place-items: center;
+      min-height: 100%;
+      padding: 56px;
+    }
+
+    .welcome-panel { width: min(620px, 80%); text-align: center; }
+    .identity-mark {
+      display: grid;
+      place-items: center;
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 18px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--canvas);
+      box-shadow: 0 0 0 4px rgba(245, 245, 245, 0.9);
+      color: var(--blue);
+      font-size: 24px;
+      font-weight: 700;
+    }
+
+    .welcome h2 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.025em; }
+    .welcome p { margin: 9px 0 26px; color: var(--muted); font-size: 13px; }
+    .quick-links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .quick-link {
+      padding: 18px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.84);
+      transition: transform 120ms ease, border-color 120ms ease;
+    }
+
+    .quick-link:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .quick-link strong { display: block; margin-top: 8px; font-size: 12px; }
+    .quick-link span { color: var(--muted); font-size: 18px; }
+
+    .group-menu {
+      position: fixed;
+      z-index: 40;
+      display: none;
+      width: 176px;
+      padding: 6px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--canvas);
+      box-shadow: 0 12px 30px rgba(23, 23, 23, 0.14);
+    }
+
+    .group-menu.open { display: grid; gap: 2px; }
+    .menu-item { padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; font-size: 12px; text-align: left; }
+    .menu-item:hover { background: var(--paper); }
+    .menu-item.danger { color: var(--danger); }
+    .menu-separator { height: 1px; margin: 4px 0; background: var(--border); }
+
+    dialog {
+      width: min(480px, calc(100vw - 48px));
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--canvas);
+      color: var(--ink);
+      box-shadow: var(--shadow);
+    }
+
+    dialog::backdrop { background: rgba(10, 10, 10, 0.34); backdrop-filter: blur(3px); }
+    .dialog-content { padding: 24px; }
+    .dialog-icon { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 16px; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-size: 18px; }
+    .dialog-content h2 { margin: 0 0 8px; font-size: 18px; font-weight: 650; }
+    .dialog-content p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+    .dialog-impact { margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper-soft); font-size: 12px; }
+    .dialog-actions { display: grid; gap: 8px; padding: 0 24px 24px; }
+    .dialog-actions button { min-height: 38px; padding: 9px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; }
+    .button-primary { border: 1px solid var(--ink-strong); background: var(--ink-strong); color: white; }
+    .button-secondary { border: 1px solid var(--border-strong); background: var(--canvas); }
+    .button-danger { border: 1px solid #fecaca; background: var(--danger-soft); color: var(--danger); }
+    .button-ghost { border: 0; background: transparent; color: var(--muted); }
+
+    .drawer-backdrop {
+      position: fixed;
+      z-index: 45;
+      inset: 0;
+      display: none;
+      background: rgba(10, 10, 10, 0.18);
+    }
+
+    .drawer-backdrop.open { display: block; }
+    .deleted-drawer {
+      position: absolute;
+      top: 24px;
+      right: 24px;
+      bottom: 24px;
+      display: flex;
+      width: 390px;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--canvas);
+      box-shadow: var(--shadow);
+    }
+
+    .drawer-header { display: flex; align-items: flex-start; justify-content: space-between; padding: 20px; border-bottom: 1px solid var(--border); }
+    .drawer-header h2 { margin: 0 0 4px; font-size: 16px; }
+    .drawer-header p { margin: 0; color: var(--muted); font-size: 11px; }
+    .deleted-list { display: grid; gap: 10px; overflow: auto; padding: 16px; }
+    .deleted-record { padding: 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--paper-soft); }
+    .deleted-record-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .deleted-record strong { font-size: 12px; }
+    .deleted-record p { margin: 6px 0 12px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .restore-button { padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--canvas); font-size: 11px; font-weight: 600; }
+    .empty-deleted { padding: 42px 24px; color: var(--muted); font-size: 12px; text-align: center; }
+
+    .toast {
+      position: fixed;
+      z-index: 60;
+      right: 44px;
+      bottom: 42px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      max-width: 360px;
+      padding: 11px 14px;
+      border: 1px solid #262626;
+      border-radius: 9px;
+      background: #171717;
+      color: white;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast-mark { color: #86efac; }
+
+    .drag-hint {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 2px 6px 12px;
+      padding: 8px 10px;
+      border: 1px solid #dbeafe;
+      border-radius: 8px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      font-size: 10px;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 1080px) {
+      body { min-width: 760px; }
+      .prototype-shell { width: calc(100vw - 24px); height: calc(100vh - 24px); margin: 12px; }
+      .app-body { grid-template-columns: 268px minmax(0, 1fr); }
+      .prototype-label { display: none; }
+      .quick-links { grid-template-columns: 1fr; }
+      .welcome { padding: 32px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="prototype-shell" aria-label="SessionDeck 交互设计稿">
+    <header class="titlebar">
+      <div class="window-identity">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="traffic-light red"></span>
+          <span class="traffic-light yellow"></span>
+          <span class="traffic-light green"></span>
+        </div>
+        <span class="app-name">SessionDeck</span>
+      </div>
+      <div class="mode-switch" aria-label="主窗口模式">
+        <button class="active" type="button">浏览器</button>
+        <button type="button" id="anyRouterMode">AnyRouter</button>
+      </div>
+      <span class="prototype-label">INTERACTION PROTOTYPE</span>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar" aria-label="工作区侧栏">
+        <div class="sidebar-heading">
+          <div>
+            <h1>工作区</h1>
+            <p>一个工作区，一个独立登录身份</p>
+          </div>
+          <button class="icon-button" id="addGroupButton" type="button" aria-label="新建分组">＋</button>
+        </div>
+        <div class="drag-hint"><span aria-hidden="true">↕</span><span>拖动工作区排序或移入其他分组；拖动分组标题调整分组顺序。</span></div>
+        <div class="groups" id="groups" aria-live="polite"></div>
+        <div class="sidebar-footer">
+          <button class="footer-action" type="button" id="cookieButton"><span class="glyph">⌘</span><span>Cookie 管理</span></button>
+          <button class="footer-action" type="button" id="deletedButton"><span class="glyph">♲</span><span>最近删除</span><span class="badge" id="deletedCount">0</span></button>
+          <button class="footer-action" type="button" id="resetButton"><span class="glyph">↺</span><span>重置演示数据</span></button>
+        </div>
+      </aside>
+
+      <section class="browser-area" aria-label="浏览器预览区域">
+        <div class="tabbar">
+          <div class="tab"><span class="tab-favicon">◎</span><span class="tab-title" id="tabTitle">新标签页</span><button class="tab-close" type="button" aria-label="关闭标签页">×</button></div>
+          <button class="icon-button new-tab" type="button" aria-label="新建标签页">＋</button>
+        </div>
+        <div class="toolbar">
+          <div class="nav-controls">
+            <button class="icon-button" type="button" aria-label="后退">‹</button>
+            <button class="icon-button" type="button" aria-label="前进">›</button>
+            <button class="icon-button" type="button" aria-label="刷新">↻</button>
+          </div>
+          <label class="address-field"><span aria-hidden="true">⌕</span><input type="text" value="" placeholder="搜索或输入网址" aria-label="地址栏"></label>
+          <div class="toolbar-actions">
+            <button class="icon-button" type="button" aria-label="添加书签">☆</button>
+            <div class="isolation-pill" id="isolationPill"><span class="network-dot"></span><span id="isolationText">独立数据 · 系统网络</span></div>
+          </div>
+        </div>
+        <div class="browser-canvas">
+          <div class="welcome">
+            <div class="welcome-panel">
+              <div class="identity-mark" id="identityMark">D</div>
+              <h2 id="workspaceHeadline">开发账号</h2>
+              <p id="workspaceDescription">该工作区的网站数据、登录状态与其他工作区彼此隔离。</p>
+              <div class="quick-links">
+                <button class="quick-link" type="button"><span>⌘</span><strong>GitHub</strong></button>
+                <button class="quick-link" type="button"><span>◉</span><strong>Google</strong></button>
+                <button class="quick-link" type="button"><span>◇</span><strong>AI 服务</strong></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="group-menu" id="groupMenu" role="menu">
+    <button class="menu-item" id="addWorkspaceMenuItem" type="button" role="menuitem">新建工作区</button>
+    <div class="menu-separator"></div>
+    <button class="menu-item danger" id="deleteGroupMenuItem" type="button" role="menuitem">删除分组…</button>
+  </div>
+
+  <dialog id="deleteDialog" aria-labelledby="deleteDialogTitle">
+    <div class="dialog-content">
+      <div class="dialog-icon" aria-hidden="true">!</div>
+      <h2 id="deleteDialogTitle">删除分组</h2>
+      <p id="deleteDialogMessage"></p>
+      <div class="dialog-impact" id="deleteDialogImpact"></div>
+    </div>
+    <div class="dialog-actions" id="deleteDialogActions"></div>
+  </dialog>
+
+  <div class="drawer-backdrop" id="drawerBackdrop">
+    <aside class="deleted-drawer" aria-label="最近删除">
+      <div class="drawer-header">
+        <div><h2>最近删除</h2><p>恢复时会重建原分组并恢复原顺序</p></div>
+        <button class="icon-button" id="closeDrawerButton" type="button" aria-label="关闭最近删除">×</button>
+      </div>
+      <div class="deleted-list" id="deletedList"></div>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" role="status"><span class="toast-mark">●</span><span id="toastText"></span></div>
+
+  <script>
+    const initialGroups = [
+      {
+        id: "group-development",
+        name: "开发",
+        system: false,
+        workspaces: [
+          { id: "workspace-dev", name: "开发账号", avatar: "D", tabs: 4, network: "系统网络" },
+          { id: "workspace-client", name: "客户环境", avatar: "C", tabs: 2, network: "香港 · 7891" }
+        ]
+      },
+      {
+        id: "group-community",
+        name: "社区",
+        system: false,
+        workspaces: [
+          { id: "workspace-linuxdo", name: "Linux.do", avatar: "L", tabs: 3, network: "系统网络" },
+          { id: "workspace-forum", name: "论坛小号", avatar: "F", tabs: 1, network: "日本 · 7892" }
+        ]
+      },
+      {
+        id: "group-clients",
+        name: "客户项目",
+        system: false,
+        workspaces: [
+          { id: "workspace-alpha", name: "Alpha 项目", avatar: "A", tabs: 5, network: "美国 · 7893" }
+        ]
+      },
+      { id: "group-ungrouped", name: "未分组", system: true, workspaces: [] }
+    ];
+
+    let groups = cloneGroups(initialGroups);
+    let deletedRecords = [];
+    let selectedWorkspaceId = "workspace-dev";
+    let activeMenuGroupId = null;
+    let pendingDeleteGroupId = null;
+    let draggedItem = null;
+    let toastTimer = null;
+
+    const groupsElement = document.getElementById("groups");
+    const groupMenu = document.getElementById("groupMenu");
+    const deleteDialog = document.getElementById("deleteDialog");
+    const drawerBackdrop = document.getElementById("drawerBackdrop");
+
+    // 深拷贝初始分组数据，确保重置演示时不会复用已修改的数组引用。
+    function cloneGroups(source) {
+      return source.map(group => ({ ...group, workspaces: group.workspaces.map(workspace => ({ ...workspace })) }));
+    }
+
+    // 根据分组 ID 查找当前分组。
+    function findGroup(groupId) {
+      return groups.find(group => group.id === groupId);
+    }
+
+    // 根据工作区 ID 查找工作区及其所属分组。
+    function findWorkspace(workspaceId) {
+      for (const group of groups) {
+        const workspace = group.workspaces.find(item => item.id === workspaceId);
+        if (workspace) return { group, workspace };
+      }
+      return null;
+    }
+
+    // 将普通文本转义为安全的 HTML 内容。
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    // 渲染整个分组与工作区侧栏，并为新节点绑定交互事件。
+    function renderGroups() {
+      groupsElement.innerHTML = groups.map(group => {
+        const draggable = group.system ? "false" : "true";
+        const actions = group.system ? "" : `
+          <div class="group-actions">
+            <button class="icon-button add-workspace" type="button" aria-label="在${escapeHtml(group.name)}中新建工作区" data-group-id="${group.id}">＋</button>
+            <button class="icon-button group-more" type="button" aria-label="${escapeHtml(group.name)}分组菜单" data-group-id="${group.id}">•••</button>
+          </div>`;
+        const workspaces = group.workspaces.length
+          ? group.workspaces.map(workspace => `
+              <button class="workspace-item${workspace.id === selectedWorkspaceId ? " selected" : ""}" type="button" draggable="true" data-workspace-id="${workspace.id}" data-group-id="${group.id}">
+                <span class="workspace-avatar">${escapeHtml(workspace.avatar)}</span>
+                <span class="workspace-copy">
+                  <span class="workspace-title">${escapeHtml(workspace.name)}</span>
+                  <span class="workspace-meta">${escapeHtml(workspace.network)} · ${workspace.tabs} 个标签页</span>
+                </span>
+                <span class="network-dot" aria-label="网络可用"></span>
+              </button>`).join("")
+          : `<div class="empty-group">拖动工作区到这里</div>`;
+
+        return `
+          <section class="workspace-group" data-group-id="${group.id}">
+            <div class="group-header" draggable="${draggable}" data-group-id="${group.id}" tabindex="0">
+              <span class="group-toggle" aria-hidden="true">⌄</span>
+              <span class="group-name">${escapeHtml(group.name)}</span>
+              <span class="group-count">${group.workspaces.length}</span>
+              ${actions}
+            </div>
+            <div class="workspace-list">${workspaces}</div>
+          </section>`;
+      }).join("");
+
+      bindDragInteractions();
+      groupsElement.querySelectorAll(".workspace-item").forEach(item => {
+        item.addEventListener("click", () => selectWorkspace(item.dataset.workspaceId));
+      });
+      groupsElement.querySelectorAll(".group-more").forEach(button => {
+        button.addEventListener("click", event => openGroupMenu(event, button.dataset.groupId));
+      });
+      groupsElement.querySelectorAll(".add-workspace").forEach(button => {
+        button.addEventListener("click", () => addWorkspace(button.dataset.groupId));
+      });
+      updateSelectedWorkspacePreview();
+    }
+
+    // 绑定分组和工作区的原生拖放事件。
+    function bindDragInteractions() {
+      groupsElement.querySelectorAll(".workspace-item").forEach(item => {
+        item.addEventListener("dragstart", event => startWorkspaceDrag(event, item));
+        item.addEventListener("dragend", endDrag);
+        item.addEventListener("dragover", event => showWorkspaceDropPosition(event, item));
+        item.addEventListener("dragleave", () => item.classList.remove("is-drop-before", "is-drop-after"));
+        item.addEventListener("drop", event => dropOnWorkspace(event, item));
+      });
+
+      groupsElement.querySelectorAll(".group-header[draggable='true']").forEach(header => {
+        header.addEventListener("dragstart", event => startGroupDrag(event, header));
+        header.addEventListener("dragend", endDrag);
+      });
+
+      groupsElement.querySelectorAll(".workspace-group").forEach(groupElement => {
+        groupElement.addEventListener("dragover", event => showGroupDropTarget(event, groupElement));
+        groupElement.addEventListener("dragleave", event => clearGroupDropTarget(event, groupElement));
+        groupElement.addEventListener("drop", event => dropOnGroup(event, groupElement));
+      });
+    }
+
+    // 启动工作区拖动并记录来源。
+    function startWorkspaceDrag(event, item) {
+      event.stopPropagation();
+      draggedItem = { type: "workspace", workspaceId: item.dataset.workspaceId, sourceGroupId: item.dataset.groupId };
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", JSON.stringify(draggedItem));
+      requestAnimationFrame(() => item.classList.add("is-dragging"));
+    }
+
+    // 启动分组拖动；系统“未分组”不会绑定此事件。
+    function startGroupDrag(event, header) {
+      if (event.target.closest("button")) {
+        event.preventDefault();
+        return;
+      }
+      draggedItem = { type: "group", groupId: header.dataset.groupId };
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", JSON.stringify(draggedItem));
+      requestAnimationFrame(() => header.closest(".workspace-group").classList.add("is-group-dragging"));
+    }
+
+    // 根据鼠标在工作区条目上半区或下半区显示插入位置。
+    function showWorkspaceDropPosition(event, item) {
+      if (!draggedItem || draggedItem.type !== "workspace" || draggedItem.workspaceId === item.dataset.workspaceId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clearDropIndicators();
+      const rect = item.getBoundingClientRect();
+      item.classList.add(event.clientY < rect.top + rect.height / 2 ? "is-drop-before" : "is-drop-after");
+    }
+
+    // 在目标工作区前后插入当前拖动的工作区。
+    function dropOnWorkspace(event, item) {
+      if (!draggedItem || draggedItem.type !== "workspace") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = item.getBoundingClientRect();
+      const placeAfter = event.clientY >= rect.top + rect.height / 2;
+      moveWorkspace(draggedItem.workspaceId, item.dataset.groupId, item.dataset.workspaceId, placeAfter);
+      endDrag();
+    }
+
+    // 在分组容器上显示工作区接收态或分组插入线。
+    function showGroupDropTarget(event, groupElement) {
+      if (!draggedItem) return;
+      event.preventDefault();
+      const targetGroupId = groupElement.dataset.groupId;
+      if (draggedItem.type === "group") {
+        const targetGroup = findGroup(targetGroupId);
+        if (!targetGroup || targetGroup.system || targetGroupId === draggedItem.groupId) return;
+        clearDropIndicators();
+        groupElement.classList.add("is-before");
+      } else if (!event.target.closest(".workspace-item")) {
+        clearDropIndicators();
+        groupElement.classList.add("is-drop-target");
+      }
+    }
+
+    // 鼠标真正离开分组容器时清理该容器的拖放反馈。
+    function clearGroupDropTarget(event, groupElement) {
+      if (!groupElement.contains(event.relatedTarget)) {
+        groupElement.classList.remove("is-drop-target", "is-before");
+      }
+    }
+
+    // 将工作区移动到分组末尾，或将普通分组插到另一个普通分组之前。
+    function dropOnGroup(event, groupElement) {
+      if (!draggedItem || event.target.closest(".workspace-item")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const targetGroupId = groupElement.dataset.groupId;
+      if (draggedItem.type === "workspace") {
+        moveWorkspace(draggedItem.workspaceId, targetGroupId, null, true);
+      } else if (draggedItem.type === "group") {
+        moveGroup(draggedItem.groupId, targetGroupId);
+      }
+      endDrag();
+    }
+
+    // 完成拖动并清除全部临时视觉状态。
+    function endDrag() {
+      draggedItem = null;
+      clearDropIndicators();
+    }
+
+    // 清除所有拖动插入线、目标高亮和半透明状态。
+    function clearDropIndicators() {
+      document.querySelectorAll(".is-dragging, .is-group-dragging, .is-drop-target, .is-before, .is-drop-before, .is-drop-after")
+        .forEach(element => element.classList.remove("is-dragging", "is-group-dragging", "is-drop-target", "is-before", "is-drop-before", "is-drop-after"));
+    }
+
+    // 移动工作区，支持跨组移动以及在指定工作区前后插入。
+    function moveWorkspace(workspaceId, targetGroupId, targetWorkspaceId, placeAfter) {
+      const source = findWorkspace(workspaceId);
+      const targetGroup = findGroup(targetGroupId);
+      if (!source || !targetGroup) return;
+
+      source.group.workspaces = source.group.workspaces.filter(item => item.id !== workspaceId);
+      let targetIndex = targetWorkspaceId
+        ? targetGroup.workspaces.findIndex(item => item.id === targetWorkspaceId)
+        : targetGroup.workspaces.length;
+      if (targetIndex < 0) targetIndex = targetGroup.workspaces.length;
+      if (targetWorkspaceId && placeAfter) targetIndex += 1;
+      targetGroup.workspaces.splice(targetIndex, 0, source.workspace);
+      renderGroups();
+      showToast(`“${source.workspace.name}”已移动到“${targetGroup.name}”`);
+    }
+
+    // 调整普通分组顺序，并始终保持“未分组”位于底部。
+    function moveGroup(groupId, targetGroupId) {
+      const sourceIndex = groups.findIndex(group => group.id === groupId);
+      const targetIndex = groups.findIndex(group => group.id === targetGroupId);
+      if (sourceIndex < 0 || targetIndex < 0 || groups[sourceIndex].system || groups[targetIndex].system) return;
+      const [sourceGroup] = groups.splice(sourceIndex, 1);
+      const updatedTargetIndex = groups.findIndex(group => group.id === targetGroupId);
+      groups.splice(updatedTargetIndex, 0, sourceGroup);
+      renderGroups();
+      showToast(`“${sourceGroup.name}”分组顺序已更新`);
+    }
+
+    // 选择工作区，并同步右侧浏览器区域的身份信息。
+    function selectWorkspace(workspaceId) {
+      selectedWorkspaceId = workspaceId;
+      renderGroups();
+    }
+
+    // 根据当前工作区更新标签标题、隔离状态和欢迎页。
+    function updateSelectedWorkspacePreview() {
+      const result = findWorkspace(selectedWorkspaceId) || findWorkspace(groups.flatMap(group => group.workspaces)[0]?.id);
+      if (!result) return;
+      const { workspace } = result;
+      document.getElementById("tabTitle").textContent = `${workspace.name} · 新标签页`;
+      document.getElementById("identityMark").textContent = workspace.avatar;
+      document.getElementById("workspaceHeadline").textContent = workspace.name;
+      document.getElementById("workspaceDescription").textContent = `该工作区的网站数据与其他身份彼此隔离，当前使用${workspace.network}。`;
+      document.getElementById("isolationText").textContent = `独立数据 · ${workspace.network}`;
+    }
+
+    // 在触发按钮旁打开分组操作菜单。
+    function openGroupMenu(event, groupId) {
+      event.stopPropagation();
+      activeMenuGroupId = groupId;
+      const rect = event.currentTarget.getBoundingClientRect();
+      groupMenu.style.left = `${Math.min(rect.left, window.innerWidth - 190)}px`;
+      groupMenu.style.top = `${rect.bottom + 4}px`;
+      groupMenu.classList.add("open");
+    }
+
+    // 关闭分组操作菜单并清除当前分组引用。
+    function closeGroupMenu() {
+      groupMenu.classList.remove("open");
+      activeMenuGroupId = null;
+    }
+
+    // 打开删除分组弹窗，并根据是否为空生成不同操作选项。
+    function requestDeleteGroup(groupId) {
+      const group = findGroup(groupId);
+      if (!group || group.system) return;
+      pendingDeleteGroupId = groupId;
+      const count = group.workspaces.length;
+      document.getElementById("deleteDialogTitle").textContent = `删除“${group.name}”分组？`;
+      document.getElementById("deleteDialogMessage").textContent = count
+        ? `该分组中包含 ${count} 个工作区。请选择如何处理这些工作区。`
+        : "该分组中没有工作区，删除后不会影响账号数据。";
+      document.getElementById("deleteDialogImpact").textContent = count
+        ? `受影响工作区：${group.workspaces.map(workspace => workspace.name).join("、")}`
+        : "此操作只会移除空分组。";
+
+      const actions = document.getElementById("deleteDialogActions");
+      actions.innerHTML = count
+        ? `<button class="button-primary" id="deleteGroupOnlyButton" type="button">仅删除分组，工作区移到“未分组”</button>
+           <button class="button-danger" id="deleteGroupAndWorkspacesButton" type="button">删除分组和 ${count} 个工作区</button>
+           <button class="button-ghost" id="cancelDeleteButton" type="button">取消</button>`
+        : `<button class="button-danger" id="deleteEmptyGroupButton" type="button">删除空分组</button>
+           <button class="button-ghost" id="cancelDeleteButton" type="button">取消</button>`;
+
+      actions.querySelector("#deleteGroupOnlyButton")?.addEventListener("click", deleteGroupOnly);
+      actions.querySelector("#deleteGroupAndWorkspacesButton")?.addEventListener("click", deleteGroupAndWorkspaces);
+      actions.querySelector("#deleteEmptyGroupButton")?.addEventListener("click", deleteEmptyGroup);
+      actions.querySelector("#cancelDeleteButton").addEventListener("click", closeDeleteDialog);
+      deleteDialog.showModal();
+    }
+
+    // 关闭删除弹窗并清除待删除分组。
+    function closeDeleteDialog() {
+      if (deleteDialog.open) deleteDialog.close();
+      pendingDeleteGroupId = null;
+    }
+
+    // 仅删除分组，并将其中工作区按原相对顺序移入“未分组”。
+    function deleteGroupOnly() {
+      const group = findGroup(pendingDeleteGroupId);
+      const ungrouped = groups.find(item => item.system);
+      if (!group || !ungrouped) return;
+      const groupName = group.name;
+      ungrouped.workspaces.push(...group.workspaces);
+      groups = groups.filter(item => item.id !== group.id);
+      closeDeleteDialog();
+      renderGroups();
+      showToast(`“${groupName}”已删除，工作区已移到“未分组”`);
+    }
+
+    // 删除分组和工作区，并把完整原始位置保存到最近删除。
+    function deleteGroupAndWorkspaces() {
+      const groupIndex = groups.findIndex(item => item.id === pendingDeleteGroupId);
+      if (groupIndex < 0) return;
+      const [group] = groups.splice(groupIndex, 1);
+      deletedRecords.unshift({ id: `deleted-${Date.now()}`, originalIndex: groupIndex, group: cloneGroups([group])[0] });
+      if (group.workspaces.some(workspace => workspace.id === selectedWorkspaceId)) {
+        selectedWorkspaceId = groups.flatMap(item => item.workspaces)[0]?.id || null;
+      }
+      closeDeleteDialog();
+      renderGroups();
+      renderDeletedRecords();
+      showToast(`“${group.name}”及 ${group.workspaces.length} 个工作区已移到最近删除`);
+    }
+
+    // 删除不包含工作区的空分组。
+    function deleteEmptyGroup() {
+      const group = findGroup(pendingDeleteGroupId);
+      if (!group || group.workspaces.length) return;
+      groups = groups.filter(item => item.id !== group.id);
+      closeDeleteDialog();
+      renderGroups();
+      showToast(`空分组“${group.name}”已删除`);
+    }
+
+    // 渲染最近删除记录及恢复按钮。
+    function renderDeletedRecords() {
+      const list = document.getElementById("deletedList");
+      document.getElementById("deletedCount").textContent = deletedRecords.length;
+      if (!deletedRecords.length) {
+        list.innerHTML = `<div class="empty-deleted">最近删除中没有工作区。<br>删除一个非空分组后可在这里体验恢复。</div>`;
+        return;
+      }
+      list.innerHTML = deletedRecords.map(record => `
+        <article class="deleted-record">
+          <div class="deleted-record-head"><strong>${escapeHtml(record.group.name)}</strong><span class="group-count">${record.group.workspaces.length} 个工作区</span></div>
+          <p>${record.group.workspaces.map(workspace => escapeHtml(workspace.name)).join("、")}<br>恢复后将重建原分组和原顺序。</p>
+          <button class="restore-button" type="button" data-record-id="${record.id}">恢复分组与工作区</button>
+        </article>`).join("");
+      list.querySelectorAll(".restore-button").forEach(button => {
+        button.addEventListener("click", () => restoreDeletedRecord(button.dataset.recordId));
+      });
+    }
+
+    // 恢复最近删除记录，并把系统“未分组”继续保持在列表末尾。
+    function restoreDeletedRecord(recordId) {
+      const recordIndex = deletedRecords.findIndex(record => record.id === recordId);
+      if (recordIndex < 0) return;
+      const [record] = deletedRecords.splice(recordIndex, 1);
+      const ungroupedIndex = groups.findIndex(group => group.system);
+      const insertIndex = Math.min(record.originalIndex, ungroupedIndex < 0 ? groups.length : ungroupedIndex);
+      groups.splice(insertIndex, 0, cloneGroups([record.group])[0]);
+      selectedWorkspaceId = record.group.workspaces[0]?.id || selectedWorkspaceId;
+      renderGroups();
+      renderDeletedRecords();
+      closeDeletedDrawer();
+      showToast(`“${record.group.name}”分组及原顺序已恢复`);
+    }
+
+    // 打开最近删除抽屉。
+    function openDeletedDrawer() {
+      renderDeletedRecords();
+      drawerBackdrop.classList.add("open");
+    }
+
+    // 关闭最近删除抽屉。
+    function closeDeletedDrawer() {
+      drawerBackdrop.classList.remove("open");
+    }
+
+    // 新建一个演示分组，便于体验空分组删除流程。
+    function addGroup() {
+      const systemIndex = groups.findIndex(group => group.system);
+      const number = groups.filter(group => group.name.startsWith("新分组")).length + 1;
+      groups.splice(systemIndex < 0 ? groups.length : systemIndex, 0, {
+        id: `group-demo-${Date.now()}`,
+        name: `新分组 ${number}`,
+        system: false,
+        workspaces: []
+      });
+      renderGroups();
+      showToast(`“新分组 ${number}”已创建`);
+    }
+
+    // 在目标分组中创建一个模拟工作区。
+    function addWorkspace(groupId) {
+      const group = findGroup(groupId);
+      if (!group) return;
+      const number = groups.flatMap(item => item.workspaces).filter(workspace => workspace.name.startsWith("新工作区")).length + 1;
+      const workspace = { id: `workspace-demo-${Date.now()}`, name: `新工作区 ${number}`, avatar: String(number), tabs: 1, network: "系统网络" };
+      group.workspaces.push(workspace);
+      selectedWorkspaceId = workspace.id;
+      closeGroupMenu();
+      renderGroups();
+      showToast(`已在“${group.name}”中创建工作区`);
+    }
+
+    // 恢复全部初始演示数据和默认选中状态。
+    function resetDemo() {
+      groups = cloneGroups(initialGroups);
+      deletedRecords = [];
+      selectedWorkspaceId = "workspace-dev";
+      closeGroupMenu();
+      closeDeletedDrawer();
+      if (deleteDialog.open) deleteDialog.close();
+      renderGroups();
+      renderDeletedRecords();
+      showToast("演示数据已重置");
+    }
+
+    // 显示短暂的操作成功提示，并合并连续触发的定时器。
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      document.getElementById("toastText").textContent = message;
+      toast.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove("show"), 2500);
+    }
+
+    document.getElementById("addGroupButton").addEventListener("click", addGroup);
+    document.getElementById("addWorkspaceMenuItem").addEventListener("click", () => activeMenuGroupId && addWorkspace(activeMenuGroupId));
+    document.getElementById("deleteGroupMenuItem").addEventListener("click", () => {
+      const groupId = activeMenuGroupId;
+      closeGroupMenu();
+      if (groupId) requestDeleteGroup(groupId);
+    });
+    document.getElementById("deletedButton").addEventListener("click", openDeletedDrawer);
+    document.getElementById("closeDrawerButton").addEventListener("click", closeDeletedDrawer);
+    document.getElementById("resetButton").addEventListener("click", resetDemo);
+    document.getElementById("cookieButton").addEventListener("click", () => showToast("Cookie 管理不在本次交互范围内"));
+    document.getElementById("anyRouterMode").addEventListener("click", () => showToast("本次原型聚焦通用多账号浏览器模式"));
+    drawerBackdrop.addEventListener("click", event => event.target === drawerBackdrop && closeDeletedDrawer());
+    document.addEventListener("click", event => {
+      if (!groupMenu.contains(event.target) && !event.target.closest(".group-more")) closeGroupMenu();
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        closeGroupMenu();
+        closeDeletedDrawer();
+        if (deleteDialog.open) closeDeleteDialog();
+      }
+    });
+
+    renderGroups();
+    renderDeletedRecords();
+  </script>
+</body>
+</html>
